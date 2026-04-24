@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>오늘 뭐 먹지? 🎲</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gaegu:wght@400;700&family=Space+Mono:wght@400;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    body { font-family: 'Space Mono', monospace; }
+    .font-title { font-family: 'Black Han Sans', sans-serif; letter-spacing: -0.02em; }
+    .font-hand  { font-family: 'Gaegu', cursive; }
+
+    /* 그리드 배경 */
+    .bg-grid {
+      background-image:
+        linear-gradient(rgba(0,0,0,0.12) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,0,0,0.12) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    /* 브루탈 그림자 */
+    .shadow-brutal    { box-shadow: 6px 6px 0 0 #000; }
+    .shadow-brutal-lg { box-shadow: 12px 12px 0 0 #000; }
+
+    /* 애니메이션 */
+    @keyframes wobble {
+      0%,100% { transform: rotate(-1.5deg); }
+      50%     { transform: rotate(1.5deg); }
+    }
+    .animate-wobble { animation: wobble 4s ease-in-out infinite; }
+
+    @keyframes shake {
+      0%,100% { transform: translate(0,0) rotate(0); }
+      25%     { transform: translate(-4px,2px) rotate(-6deg); }
+      50%     { transform: translate(4px,-2px) rotate(6deg); }
+      75%     { transform: translate(-2px,4px) rotate(-3deg); }
+    }
+    .animate-shake { animation: shake 0.35s ease-in-out infinite; }
+
+    @keyframes pop {
+      0%   { transform: scale(0) rotate(-25deg); opacity: 0; }
+      60%  { transform: scale(1.25) rotate(12deg); opacity: 1; }
+      100% { transform: scale(1) rotate(-4deg); opacity: 1; }
+    }
+    .animate-pop { animation: pop 0.55s cubic-bezier(0.34,1.56,0.64,1) both; }
+
+    @keyframes glitch {
+      0%,100% { text-shadow: 3px 0 #ec4899, -3px 0 #06b6d4; }
+      25%     { text-shadow: -3px 0 #ec4899, 3px 0 #06b6d4; }
+      50%     { text-shadow: 3px 3px #84cc16, -3px -3px #ec4899; }
+      75%     { text-shadow: -3px 3px #06b6d4, 3px -3px #fbbf24; }
+    }
+    .animate-glitch { animation: glitch 2.4s infinite; }
+
+    @keyframes float {
+      0%,100% { transform: translateY(0) rotate(var(--r,0deg)); }
+      50%     { transform: translateY(-10px) rotate(var(--r,0deg)); }
+    }
+    .animate-float { animation: float 3.5s ease-in-out infinite; }
+
+    @keyframes slide-up {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-up { animation: slide-up 0.5s ease-out both; }
+
+    /* 컨페티 */
+    @keyframes confetti-fall {
+      0%   { transform: translateY(-20vh) rotate(0);   opacity: 1; }
+      100% { transform: translateY(110vh) rotate(720deg); opacity: 0; }
+    }
+    .confetti {
+      position: fixed;
+      top: 0;
+      font-size: 22px;
+      pointer-events: none;
+      z-index: 100;
+      animation: confetti-fall 2.2s linear forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-yellow-300 text-black overflow-x-hidden relative">
+
+  <!-- ======================================== -->
+  <!-- 배경 그리드 + 둥둥 이모지                   -->
+  <!-- ======================================== -->
+  <div class="fixed inset-0 bg-grid pointer-events-none"></div>
+  <div class="fixed top-8 right-5 text-6xl animate-float select-none" style="--r:15deg">🍜</div>
+  <div class="fixed bottom-24 left-3 text-5xl animate-float select-none" style="--r:-10deg; animation-delay:1s">🍕</div>
+  <div class="fixed top-1/3 left-4 text-4xl animate-float opacity-60 select-none" style="--r:20deg; animation-delay:2s">🥟</div>
+  <div class="fixed bottom-40 right-4 text-4xl animate-float opacity-70 select-none" style="--r:-15deg; animation-delay:0.5s">🌮</div>
+
+  <main class="relative mx-auto max-w-md px-6 py-10 min-h-screen flex flex-col">
+
+    <!-- ======================================== -->
+    <!-- 헤더                                       -->
+    <!-- ======================================== -->
+    <header class="mb-4">
+      <div class="inline-block bg-black text-yellow-300 px-3 py-1 text-xs font-bold tracking-[0.2em]">
+        TODAY.MENU // v0.2
+      </div>
+      <h1 class="font-title text-7xl leading-[0.85] mt-4 animate-glitch">
+        오늘<br/>뭐먹지<span class="text-pink-500">?</span>
+      </h1>
+      <p class="font-hand text-xl mt-4 text-black/70 -rotate-1 inline-block bg-lime-300 px-2 border-2 border-black">
+        고민 3초 컷 — 운명의 한 끼 + 맛집
+      </p>
+
+      <!-- 위치 상태 배지 -->
+      <div class="mt-4 flex items-center gap-2">
+        <span id="geo-status" class="inline-flex items-center gap-1.5 bg-white border-2 border-black px-2 py-1 font-mono text-[10px] tracking-widest">
+          <span id="geo-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+          <span id="geo-text">위치 확인 전</span>
+        </span>
+        <button id="geo-retry" class="hidden font-hand text-sm underline text-pink-600">다시 시도</button>
+      </div>
+    </header>
+
+    <!-- ======================================== -->
+    <!-- 결과 카드 (영수증 스타일)                     -->
+    <!-- ======================================== -->
+    <section id="card" class="relative bg-white border-4 border-black shadow-brutal-lg p-7 mt-4 animate-wobble">
+      <div class="absolute -top-4 left-1/2 -translate-x-1/2 w-20 h-6 bg-pink-400/80 border border-black/30 rotate-3 shadow-sm"></div>
+
+      <div class="flex justify-between items-start border-b-2 border-dashed border-black pb-3 mb-4">
+        <span class="font-mono text-[10px] tracking-widest">NO. <span id="ticket-no">000</span></span>
+        <span class="font-mono text-[10px] tracking-widest" id="ticket-date">----.--.--</span>
+      </div>
+
+      <!-- 🍽 대기 -->
+      <div id="state-idle" class="text-center py-6">
+        <div class="text-8xl mb-3">❓</div>
+        <p class="font-title text-3xl">ROLL THE DICE</p>
+        <p class="font-hand text-lg mt-2 text-black/60">버튼을 눌러 운명을 굴려봐</p>
+      </div>
+
+      <!-- 🎰 로딩 -->
+      <div id="state-loading" class="text-center py-6 hidden">
+        <div id="spinner-emoji" class="text-8xl mb-3 animate-shake inline-block">🎰</div>
+        <p class="font-title text-3xl" id="loading-text">고르는중...</p>
+        <p class="font-hand text-lg mt-2 text-black/60">우주의 기운을 모으는 중</p>
+      </div>
+
+      <!-- 🎉 결과 -->
+      <div id="state-result" class="text-center py-4 hidden">
+        <div class="font-mono text-[10px] text-black/50 tracking-widest">— 당첨 —</div>
+        <div id="result-emoji" class="text-9xl my-1 animate-pop inline-block"></div>
+        <h2 id="result-name" class="font-title text-5xl leading-none mt-1"></h2>
+        <p id="result-tag" class="font-hand text-xl mt-3 inline-block bg-lime-300 px-3 py-0.5 -rotate-2 border-2 border-black"></p>
+        <p id="result-desc" class="font-hand text-base mt-4 text-black/70 px-2"></p>
+      </div>
+
+      <div class="mt-6 pt-3 border-t-2 border-dashed border-black flex justify-between items-center">
+        <span class="font-mono text-[9px] text-black/50">★★★★★ VERIFIED BY 우주</span>
+        <span class="font-mono text-[9px] text-black/50">#<span id="ticket-hash">XXXX</span></span>
+      </div>
+    </section>
+
+    <!-- ======================================== -->
+    <!-- 버튼들                                     -->
+    <!-- ======================================== -->
+    <button
+      id="roll-btn"
+      class="mt-8 w-full bg-pink-500 text-white border-4 border-black font-title text-3xl py-5 shadow-brutal transition-all duration-150 active:translate-x-[6px] active:translate-y-[6px] active:shadow-none hover:bg-pink-400"
+    >
+      🎲 굴려라 !
+    </button>
+
+    <button
+      id="share-btn"
+      class="mt-3 w-full bg-cyan-300 border-4 border-black font-hand font-bold text-xl py-3 shadow-brutal transition-all duration-150 active:translate-x-[6px] active:translate-y-[6px] active:shadow-none hover:bg-cyan-200 hidden"
+    >
+      📸 결과 공유하기
+    </button>
+
+    <!-- ======================================== -->
+    <!-- 맛집 섹션                                   -->
+    <!-- ======================================== -->
+    <section id="resto-section" class="mt-10 hidden animate-slide-up">
+      <div class="flex items-end justify-between mb-4">
+        <h3 class="font-title text-4xl leading-[0.9]">
+          근처 맛집<br/><span class="text-pink-500">TOP 3</span> 🍴
+        </h3>
+        <span id="resto-meta" class="font-mono text-[10px] text-black/50 text-right"></span>
+      </div>
+
+      <!-- 로딩 -->
+      <div id="resto-loading" class="bg-white border-4 border-black shadow-brutal p-6 text-center">
+        <div class="text-5xl animate-shake inline-block">📡</div>
+        <p class="font-title text-xl mt-3">스캔 중...</p>
+        <p class="font-hand text-sm text-black/60 mt-1">주변 맛집 수신중</p>
+      </div>
+
+      <!-- 리스트 -->
+      <div id="resto-list" class="space-y-5 hidden"></div>
+
+      <!-- 빈 상태 -->
+      <div id="resto-empty" class="hidden bg-white border-4 border-black shadow-brutal p-6 text-center">
+        <div class="text-5xl mb-2">🫠</div>
+        <p class="font-title text-xl">주변에 <span id="resto-empty-name">...</span> 맛집이 없네요</p>
+        <p class="font-hand text-base mt-2 text-black/60">반경 2km 안에서 못 찾았어요.<br/>다른 메뉴 굴려볼래요?</p>
+      </div>
+
+      <!-- 에러 / 위치 안내 -->
+      <div id="resto-hint" class="hidden bg-white border-4 border-black shadow-brutal p-6 text-center">
+        <div class="text-5xl mb-2">📍</div>
+        <p class="font-title text-xl">위치를 켜면 맛집이 보여요</p>
+        <p id="resto-hint-msg" class="font-hand text-base mt-2 text-black/60">브라우저에서 위치 권한을 허용해 주세요.</p>
+        <button id="resto-enable-geo" class="mt-4 bg-pink-500 text-white border-2 border-black font-title text-lg px-4 py-2 shadow-brutal active:translate-x-[4px] active:translate-y-[4px] active:shadow-none transition-all">
+          📍 위치 켜기
+        </button>
+      </div>
+    </section>
+
+    <!-- ======================================== -->
+    <!-- 푸터                                       -->
+    <!-- ======================================== -->
+    <footer class="mt-auto pt-10 pb-4 text-center">
+      <p class="font-hand text-sm text-black/50 -rotate-1 inline-block">
+        made with 💀 for hungry souls · data by OpenStreetMap
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    // ============================================
+    // 음식 데이터 — OSM cuisine 태그와 함께
+    // ============================================
+    const foods = [
+      { emoji: '🍜', name: '라멘',     cuisine: 'ramen|japanese|noodle',      tag: '국물 땡김',       desc: '후루룩 한 입에 스트레스 다운' },
+      { emoji: '🍕', name: '피자',     cuisine: 'pizza|italian',              tag: '치즈는 정의',     desc: '혼자 한 판? 그럴 수 있지' },
+      { emoji: '🍗', name: '치킨',     cuisine: 'chicken|fried_chicken|korean', tag: '튀김 = 행복',   desc: '맥주는 덤, 후회는 없음' },
+      { emoji: '🍔', name: '햄버거',   cuisine: 'burger|american',            tag: '한 손의 만찬',    desc: '패티 두께가 곧 삶의 질' },
+      { emoji: '🍣', name: '초밥',     cuisine: 'sushi|japanese',             tag: '우아한 한 입',    desc: '오늘은 내가 스시 장인' },
+      { emoji: '🌮', name: '타코',     cuisine: 'mexican|tacos',              tag: '힙한 선택',       desc: '한 입에 라틴 감성' },
+      { emoji: '🍝', name: '파스타',   cuisine: 'italian|pasta',              tag: '알단테 고수',     desc: '면치기는 한국인의 본능' },
+      { emoji: '🥘', name: '김치찌개', cuisine: 'korean',                      tag: '국룰 오브 국룰',  desc: '엄마 맛 재현 챌린지' },
+      { emoji: '🍲', name: '부대찌개', cuisine: 'korean',                      tag: '모두가 승자',     desc: '라면사리는 필수' },
+      { emoji: '🥟', name: '만두',     cuisine: 'dumpling|chinese|korean',    tag: '작고 완벽함',     desc: '한 판 시켜도 부족함' },
+      { emoji: '🍚', name: '비빔밥',   cuisine: 'korean',                      tag: '섞으면 예술',     desc: '고추장 한 스푼의 마법' },
+      { emoji: '🥩', name: '삼겹살',   cuisine: 'korean|barbecue',            tag: '금요일 공식',     desc: '불판 앞 모두가 가족' },
+      { emoji: '🌯', name: '부리또',   cuisine: 'mexican',                     tag: '꽉 찬 행복',      desc: '한 손으로 식사 완료' },
+      { emoji: '🍤', name: '새우튀김', cuisine: 'japanese|tempura',           tag: '바삭 중독',       desc: '꼬리까지 먹는 용자?' },
+      { emoji: '🥞', name: '팬케이크', cuisine: 'breakfast|cafe|american',    tag: '단짠 브런치',     desc: '메이플 시럽 양보 없음' },
+      { emoji: '🍛', name: '카레',     cuisine: 'curry|indian|japanese',      tag: '노랑이 매력',     desc: '밥 위에 쏟아붓기' },
+      { emoji: '🥗', name: '샐러드',   cuisine: 'salad|vegetarian',           tag: '건강한 척',       desc: '드레싱은 정직하게 반 병' },
+      { emoji: '🌭', name: '핫도그',   cuisine: 'hot_dog|american',           tag: '길거리 낭만',     desc: '케첩 머스터드 X자 필수' },
+      { emoji: '🍱', name: '도시락',   cuisine: 'japanese|bento',             tag: '알찬 한 상',      desc: '뚜껑 열 때의 설렘' },
+      { emoji: '🍢', name: '어묵',     cuisine: 'korean',                      tag: '겨울의 위로',     desc: '국물은 셀프 리필' },
+      { emoji: '🌶️', name: '떡볶이',   cuisine: 'korean',                      tag: '매콤 달콤',       desc: '튀김 찍어먹으면 레전드' },
+      { emoji: '🍙', name: '김밥',     cuisine: 'korean',                      tag: '완벽한 한 줄',    desc: '끝부분이 제일 맛있음' },
+      { emoji: '🍧', name: '빙수',     cuisine: 'dessert|cafe',               tag: '디저트도 끼니',   desc: '팥 vs 과일 영원한 전쟁' },
+      { emoji: '🍲', name: '마라탕',   cuisine: 'chinese|sichuan',            tag: '매운맛 과시',     desc: '재료 고르는 시간이 제일 김' },
+    ];
+
+    const loadingMessages = [
+      '고르는중...', '우주 교신중...', '별자리 해석중...',
+      '위장과 대화중...', '운명 소환중...', '점괘 확인중...',
+    ];
+
+    // ============================================
+    // 헬퍼
+    // ============================================
+    const $ = (id) => document.getElementById(id);
+    const states = {
+      idle:    $('state-idle'),
+      loading: $('state-loading'),
+      result:  $('state-result'),
+    };
+    const pickRandomFood = () => foods[Math.floor(Math.random() * foods.length)];
+    const randomHash = (len = 4) => Math.random().toString(36).slice(2, 2 + len).toUpperCase();
+
+    function showState(name) {
+      Object.entries(states).forEach(([key, el]) => {
+        el.classList.toggle('hidden', key !== name);
+      });
+    }
+
+    function renderTicketMeta() {
+      $('ticket-no').textContent = String(Math.floor(Math.random() * 900) + 100);
+      $('ticket-hash').textContent = randomHash(4);
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      $('ticket-date').textContent =
+        `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`;
+    }
+
+    function renderResult(food) {
+      $('result-emoji').textContent = food.emoji;
+      $('result-name').textContent = food.name;
+      $('result-tag').textContent = '#' + food.tag;
+      $('result-desc').textContent = food.desc;
+      const e = $('result-emoji');
+      e.style.animation = 'none';
+      void e.offsetHeight;
+      e.style.animation = '';
+    }
+
+    // ============================================
+    // 컨페티
+    // ============================================
+    function throwConfetti() {
+      const shapes = ['🎉', '🎊', '✨', '⭐', '💥', '🎯'];
+      for (let i = 0; i < 26; i++) {
+        const c = document.createElement('div');
+        c.className = 'confetti';
+        c.style.left = Math.random() * 100 + '%';
+        c.style.animationDelay = Math.random() * 0.4 + 's';
+        c.style.animationDuration = 1.6 + Math.random() * 1.4 + 's';
+        c.textContent = shapes[Math.floor(Math.random() * shapes.length)];
+        document.body.appendChild(c);
+        setTimeout(() => c.remove(), 4000);
+      }
+    }
+
+    // ============================================
+    // 위치 — Geolocation API
+    // ============================================
+    let userPosition = null;
+    let geoState = 'unknown'; // unknown | prompting | granted | denied
+
+    function updateGeoBar() {
+      const dotClass = {
+        unknown:   'bg-gray-400',
+        prompting: 'bg-yellow-500 animate-pulse',
+        granted:   'bg-lime-500',
+        denied:    'bg-pink-500',
+      }[geoState];
+      const label = {
+        unknown:   '위치 확인 전',
+        prompting: '위치 확인중...',
+        granted:   '반경 2km 탐색 가능',
+        denied:    '위치 권한 거부됨',
+      }[geoState];
+      $('geo-dot').className = 'w-2 h-2 rounded-full ' + dotClass;
+      $('geo-text').textContent = label;
+      $('geo-retry').classList.toggle('hidden', geoState !== 'denied');
+    }
+
+    function requestGeo() {
+      return new Promise((resolve) => {
+        if (!navigator.geolocation) {
+          geoState = 'denied';
+          updateGeoBar();
+          return resolve(null);
+        }
+        geoState = 'prompting';
+        updateGeoBar();
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            userPosition = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            geoState = 'granted';
+            updateGeoBar();
+            resolve(userPosition);
+          },
+          () => {
+            geoState = 'denied';
+            updateGeoBar();
+            resolve(null);
+          },
+          { timeout: 10000, maximumAge: 10 * 60 * 1000 }
+        );
+      });
+    }
+
+    // ============================================
+    // Overpass (OpenStreetMap) — 근처 식당 조회
+    // ============================================
+    const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+
+    async function fetchOverpass(query) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const res = await fetch(OVERPASS_URL, {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(query),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function haversine(lat1, lng1, lat2, lng2) {
+      const R = 6371000; // m
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    }
+
+    function formatDist(m) {
+      if (m < 1000) return `${Math.round(m)}m`;
+      return `${(m / 1000).toFixed(1)}km`;
+    }
+
+    function mapUrl(name, lat, lng) {
+      // 구글 지도: 핀 + 라벨
+      return `https://www.google.com/maps?q=${lat},${lng}(${encodeURIComponent(name)})`;
+    }
+
+    function normalizeElement(e, userLat, userLng) {
+      const coord = e.type === 'node' ? { lat: e.lat, lon: e.lon } : e.center;
+      if (!coord || coord.lat == null || coord.lon == null) return null;
+      const tags = e.tags || {};
+      return {
+        id: e.type + '/' + e.id,
+        name: tags.name || tags['name:ko'] || tags['name:en'] || '이름 미상',
+        cuisine: tags.cuisine || tags.amenity || 'restaurant',
+        lat: coord.lat,
+        lng: coord.lon,
+        distance: haversine(userLat, userLng, coord.lat, coord.lon),
+      };
+    }
+
+    async function findNearbyRestaurants(lat, lng, food) {
+      const radius = 2000;
+      const cuisineRegex = food.cuisine;
+      const nameRegex = food.name;
+
+      // 1차: cuisine 태그 매칭 + 가게 이름에 메뉴명 포함
+      const primaryQuery = `
+        [out:json][timeout:15];
+        (
+          nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"${cuisineRegex}",i](around:${radius},${lat},${lng});
+          nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"${nameRegex}",i](around:${radius},${lat},${lng});
+        );
+        out center 40;
+      `;
+
+      let elements = [];
+      try {
+        const data = await fetchOverpass(primaryQuery);
+        elements = data.elements || [];
+      } catch (e) {
+        console.warn('primary overpass failed', e);
+      }
+
+      // 2차: 결과 부족하면 근처 아무 식당이나 폴백
+      if (elements.length < 3) {
+        try {
+          const fallback = `
+            [out:json][timeout:15];
+            nwr["amenity"="restaurant"](around:${radius},${lat},${lng});
+            out center 30;
+          `;
+          const data = await fetchOverpass(fallback);
+          const seen = new Set(elements.map((e) => e.type + '/' + e.id));
+          for (const e of data.elements || []) {
+            if (!seen.has(e.type + '/' + e.id)) elements.push(e);
+          }
+        } catch (e) {
+          console.warn('fallback overpass failed', e);
+        }
+      }
+
+      if (elements.length === 0) throw new Error('NO_RESULT');
+
+      // 정규화 + 중복 제거 + 거리 정렬
+      const seen = new Set();
+      const list = elements
+        .map((e) => normalizeElement(e, lat, lng))
+        .filter((r) => {
+          if (!r || seen.has(r.id)) return false;
+          seen.add(r.id);
+          return true;
+        })
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 3);
+
+      return list;
+    }
+
+    // ============================================
+    // 맛집 섹션 렌더링
+    // ============================================
+    const RANK_STYLES = [
+      { bg: 'bg-pink-500', text: 'text-white' },
+      { bg: 'bg-lime-400', text: 'text-black' },
+      { bg: 'bg-cyan-300', text: 'text-black' },
+    ];
+
+    function hideAllRestoViews() {
+      $('resto-loading').classList.add('hidden');
+      $('resto-list').classList.add('hidden');
+      $('resto-empty').classList.add('hidden');
+      $('resto-hint').classList.add('hidden');
+    }
+
+    function showRestoLoading(food) {
+      $('resto-section').classList.remove('hidden');
+      $('resto-meta').textContent = `반경 2km · ${food.name} 검색중`;
+      hideAllRestoViews();
+      $('resto-loading').classList.remove('hidden');
+    }
+
+    function showRestoEmpty(food) {
+      hideAllRestoViews();
+      $('resto-empty-name').textContent = food.name;
+      $('resto-empty').classList.remove('hidden');
+    }
+
+    function showRestoHint(msg) {
+      hideAllRestoViews();
+      $('resto-hint-msg').textContent =
+        msg || '브라우저에서 위치 권한을 허용해 주세요.';
+      $('resto-hint').classList.remove('hidden');
+    }
+
+    function showRestoList(restos, food) {
+      hideAllRestoViews();
+      const list = $('resto-list');
+      list.innerHTML = '';
+      restos.forEach((r, i) => {
+        const s = RANK_STYLES[i] || RANK_STYLES[2];
+        const article = document.createElement('article');
+        article.className =
+          'relative bg-white border-4 border-black shadow-brutal p-4 pl-6 animate-slide-up';
+        article.style.animationDelay = i * 120 + 'ms';
+        article.innerHTML = `
+          <div class="absolute -top-3 -left-3 w-11 h-11 ${s.bg} ${s.text} border-2 border-black font-title text-2xl flex items-center justify-center -rotate-6 shadow-brutal">${i + 1}</div>
+          <div class="flex justify-between items-start gap-3 ml-3">
+            <div class="flex-1 min-w-0">
+              <h4 class="font-title text-xl leading-tight break-keep">${escapeHtml(r.name)}</h4>
+              <p class="font-hand text-sm text-black/60 mt-0.5">#${escapeHtml(r.cuisine)}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="font-mono text-sm font-bold bg-black text-yellow-300 px-2 py-0.5">${formatDist(r.distance)}</div>
+              <a href="${mapUrl(r.name, r.lat, r.lng)}" target="_blank" rel="noopener"
+                 class="inline-block mt-1 font-hand text-sm underline text-pink-600">지도 →</a>
+            </div>
+          </div>
+        `;
+        list.appendChild(article);
+      });
+      $('resto-meta').textContent = `반경 2km · ${food.name} · ${restos.length}곳`;
+      list.classList.remove('hidden');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]));
+    }
+
+    // ============================================
+    // 메인 로직 — 굴리기
+    // ============================================
+    let rolling = false;
+
+    async function roll() {
+      if (rolling) return;
+      rolling = true;
+
+      showState('loading');
+      $('share-btn').classList.add('hidden');
+      $('resto-section').classList.add('hidden');
+      renderTicketMeta();
+
+      // 1) 오늘의 메뉴를 먼저 뽑아둔다
+      const picked = pickRandomFood();
+
+      // 2) 위치가 아직 없으면 (거부되지 않은 경우만) 요청
+      let restoPromise = null;
+      if (!userPosition && geoState !== 'denied') {
+        await requestGeo();
+      }
+      // 3) 위치가 있으면 맛집 쿼리를 병렬로 시작
+      if (userPosition) {
+        restoPromise = findNearbyRestaurants(userPosition.lat, userPosition.lng, picked)
+          .catch((err) => ({ __error: err?.message || 'ERROR' }));
+      }
+
+      // 4) 룰렛 애니메이션
+      const spinner = $('spinner-emoji');
+      $('loading-text').textContent =
+        loadingMessages[Math.floor(Math.random() * loadingMessages.length)];
+      const spinInterval = setInterval(() => {
+        spinner.textContent = pickRandomFood().emoji;
+      }, 75);
+      await new Promise((r) => setTimeout(r, 1300));
+      clearInterval(spinInterval);
+
+      // 5) 메뉴 결과 공개
+      renderResult(picked);
+      showState('result');
+      throwConfetti();
+      $('share-btn').classList.remove('hidden');
+
+      // 6) 맛집 섹션
+      if (restoPromise) {
+        showRestoLoading(picked);
+        const result = await restoPromise;
+        if (result && result.__error) {
+          if (result.__error === 'NO_RESULT') showRestoEmpty(picked);
+          else showRestoHint('맛집 데이터를 못 가져왔어요. 네트워크를 확인해 주세요.');
+        } else if (!result || result.length === 0) {
+          showRestoEmpty(picked);
+        } else {
+          showRestoList(result, picked);
+        }
+      } else {
+        // 위치 없음
+        $('resto-section').classList.remove('hidden');
+        showRestoHint(
+          geoState === 'denied'
+            ? '위치 권한이 차단돼 있어요. 브라우저 설정에서 허용해 주세요.'
+            : '위치를 켜면 근처 맛집 3곳을 추천해 드려요.'
+        );
+      }
+
+      rolling = false;
+    }
+
+    // ============================================
+    // 공유
+    // ============================================
+    async function share() {
+      const name = $('result-name').textContent;
+      const emoji = $('result-emoji').textContent;
+      const text = `오늘 뭐 먹지? 👉 ${name} ${emoji}\n운명이 골라준 한 끼 🎲`;
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: '오늘 뭐 먹지?', text });
+        } else {
+          await navigator.clipboard.writeText(text);
+          const btn = $('share-btn');
+          const original = btn.textContent;
+          btn.textContent = '✅ 복사됐어 !';
+          setTimeout(() => { btn.textContent = original; }, 1500);
+        }
+      } catch (e) { /* 사용자 취소 */ }
+    }
+
+    // ============================================
+    // 이벤트 바인딩
+    // ============================================
+    $('roll-btn').addEventListener('click', roll);
+    $('share-btn').addEventListener('click', share);
+    $('geo-retry').addEventListener('click', async () => {
+      await requestGeo();
+    });
+    $('resto-enable-geo').addEventListener('click', async () => {
+      await requestGeo();
+      if (userPosition) {
+        // 위치 켜졌으면 현재 결과로 다시 조회
+        const name = $('result-name').textContent;
+        const food = foods.find((f) => f.name === name);
+        if (food) {
+          showRestoLoading(food);
+          try {
+            const list = await findNearbyRestaurants(userPosition.lat, userPosition.lng, food);
+            if (list.length) showRestoList(list, food);
+            else showRestoEmpty(food);
+          } catch (e) {
+            if (e.message === 'NO_RESULT') showRestoEmpty(food);
+            else showRestoHint('맛집 데이터를 못 가져왔어요.');
+          }
+        }
+      }
+    });
+
+    renderTicketMeta();
+    updateGeoBar();
+  </script>
+</body>
+</html>
