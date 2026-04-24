@@ -204,16 +204,26 @@
       <div id="resto-empty" class="hidden bg-white border-4 border-black shadow-brutal p-6 text-center">
         <div class="text-5xl mb-2">🫠</div>
         <p class="font-title text-xl">주변에 <span id="resto-empty-name">...</span> 맛집이 없네요</p>
-        <p class="font-hand text-base mt-2 text-black/60">반경 2km 안에서 못 찾았어요.<br/>다른 메뉴 굴려볼래요?</p>
+        <p class="font-hand text-base mt-2 text-black/60">반경 3km 안에서 못 찾았어요.<br/>다른 메뉴 굴려볼래요?</p>
       </div>
 
-      <!-- 에러 / 위치 안내 -->
+      <!-- 위치 안내 -->
       <div id="resto-hint" class="hidden bg-white border-4 border-black shadow-brutal p-6 text-center">
         <div class="text-5xl mb-2">📍</div>
         <p class="font-title text-xl">위치를 켜면 맛집이 보여요</p>
         <p id="resto-hint-msg" class="font-hand text-base mt-2 text-black/60">브라우저에서 위치 권한을 허용해 주세요.</p>
         <button id="resto-enable-geo" class="mt-4 bg-pink-500 text-white border-2 border-black font-title text-lg px-4 py-2 shadow-brutal active:translate-x-[4px] active:translate-y-[4px] active:shadow-none transition-all">
           📍 위치 켜기
+        </button>
+      </div>
+
+      <!-- 네트워크 에러 -->
+      <div id="resto-error" class="hidden bg-white border-4 border-black shadow-brutal p-6 text-center">
+        <div class="text-5xl mb-2">🔌</div>
+        <p id="resto-error-title" class="font-title text-xl">맛집을 못 가져왔어요</p>
+        <p id="resto-error-msg" class="font-hand text-base mt-2 text-black/60">네트워크 연결을 확인해주세요.</p>
+        <button id="resto-retry" class="mt-4 bg-pink-500 text-white border-2 border-black font-title text-lg px-4 py-2 shadow-brutal active:translate-x-[4px] active:translate-y-[4px] active:shadow-none transition-all">
+          🔄 다시 시도
         </button>
       </div>
     </section>
@@ -335,7 +345,7 @@
       const label = {
         unknown:   '위치 확인 전',
         prompting: '위치 확인중...',
-        granted:   '반경 2km 탐색 가능',
+        granted:   '반경 3km 탐색 가능',
         denied:    '위치 권한 거부됨',
       }[geoState];
       $('geo-dot').className = 'w-2 h-2 rounded-full ' + dotClass;
@@ -376,15 +386,42 @@
 
     async function fetchOverpass(query) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 15000);
+      const timer = setTimeout(() => ctrl.abort(), 30000);
       try {
         const res = await fetch(OVERPASS_URL, {
           method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          },
           body: 'data=' + encodeURIComponent(query),
           signal: ctrl.signal,
         });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
+        if (!res.ok) {
+          const err = new Error(`HTTP_ERROR_${res.status}`);
+          err.code = 'HTTP_ERROR';
+          err.status = res.status;
+          throw err;
+        }
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (_) {
+          const err = new Error('PARSE_ERROR');
+          err.code = 'PARSE_ERROR';
+          err.body = text.slice(0, 200);
+          throw err;
+        }
+      } catch (e) {
+        if (e.code) throw e;
+        if (e.name === 'AbortError') {
+          const err = new Error('TIMEOUT');
+          err.code = 'TIMEOUT';
+          throw err;
+        }
+        const err = new Error('NETWORK_ERROR');
+        err.code = 'NETWORK_ERROR';
+        err.cause = e;
+        throw err;
       } finally {
         clearTimeout(timer);
       }
@@ -426,61 +463,49 @@
     }
 
     async function findNearbyRestaurants(lat, lng, food) {
-      const radius = 2000;
-      const cuisineRegex = food.cuisine;
-      const nameRegex = food.name;
+      const radius = 3000;
 
-      // 1차: cuisine 태그 매칭 + 가게 이름에 메뉴명 포함
-      const primaryQuery = `
-        [out:json][timeout:15];
-        (
-          nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"${cuisineRegex}",i](around:${radius},${lat},${lng});
-          nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"${nameRegex}",i](around:${radius},${lat},${lng});
-        );
-        out center 40;
+      // 단일 쿼리: 반경 3km 내 식당/패스트푸드/카페 긁어오기
+      // 매칭은 클라이언트 스코어링으로 처리 — OSM 한국 데이터는 cuisine 태그가 비어있는 가게가 많아
+      // 서버쪽 regex 필터링만 쓰면 가짜 "0건" 이 자주 나온다.
+      const query = `
+        [out:json][timeout:25];
+        nwr["amenity"~"^(restaurant|fast_food|cafe)$"](around:${radius},${lat},${lng});
+        out center 80;
       `;
 
-      let elements = [];
-      try {
-        const data = await fetchOverpass(primaryQuery);
-        elements = data.elements || [];
-      } catch (e) {
-        console.warn('primary overpass failed', e);
-      }
+      const data = await fetchOverpass(query); // 에러는 그대로 throw
+      const rawElements = data.elements || [];
+      console.log('[overpass] fetched', rawElements.length, 'places for', food.name);
 
-      // 2차: 결과 부족하면 근처 아무 식당이나 폴백
-      if (elements.length < 3) {
-        try {
-          const fallback = `
-            [out:json][timeout:15];
-            nwr["amenity"="restaurant"](around:${radius},${lat},${lng});
-            out center 30;
-          `;
-          const data = await fetchOverpass(fallback);
-          const seen = new Set(elements.map((e) => e.type + '/' + e.id));
-          for (const e of data.elements || []) {
-            if (!seen.has(e.type + '/' + e.id)) elements.push(e);
-          }
-        } catch (e) {
-          console.warn('fallback overpass failed', e);
-        }
-      }
+      if (rawElements.length === 0) return [];
 
-      if (elements.length === 0) throw new Error('NO_RESULT');
+      // 스코어링: 메뉴-큐이진·이름 일치시 가점 → 동점이면 가까운 순
+      const cuisineKeywords = food.cuisine.split('|').map((k) => k.trim().toLowerCase()).filter(Boolean);
+      const nameKeyword = food.name;
 
-      // 정규화 + 중복 제거 + 거리 정렬
       const seen = new Set();
-      const list = elements
+      const scored = rawElements
         .map((e) => normalizeElement(e, lat, lng))
         .filter((r) => {
-          if (!r || seen.has(r.id)) return false;
+          if (!r) return false;
+          if (seen.has(r.id)) return false;
           seen.add(r.id);
           return true;
         })
-        .sort((a, b) => a.distance - b.distance)
-        .slice(0, 3);
+        .map((r) => {
+          const cuisineLower = (r.cuisine || '').toLowerCase();
+          const cuisineMatch = cuisineKeywords.some((k) => cuisineLower.includes(k));
+          const nameMatch = r.name && r.name.includes(nameKeyword);
+          const score = (cuisineMatch ? 100 : 0) + (nameMatch ? 50 : 0);
+          return { ...r, _score: score, _cuisineMatch: cuisineMatch, _nameMatch: nameMatch };
+        });
 
-      return list;
+      scored.sort((a, b) => (b._score - a._score) || (a.distance - b.distance));
+
+      const top3 = scored.slice(0, 3);
+      console.log('[overpass] top 3:', top3.map((r) => `${r.name} (${Math.round(r.distance)}m, score ${r._score})`));
+      return top3;
     }
 
     // ============================================
@@ -497,11 +522,12 @@
       $('resto-list').classList.add('hidden');
       $('resto-empty').classList.add('hidden');
       $('resto-hint').classList.add('hidden');
+      $('resto-error').classList.add('hidden');
     }
 
     function showRestoLoading(food) {
       $('resto-section').classList.remove('hidden');
-      $('resto-meta').textContent = `반경 2km · ${food.name} 검색중`;
+      $('resto-meta').textContent = `반경 3km · ${food.name} 검색중`;
       hideAllRestoViews();
       $('resto-loading').classList.remove('hidden');
     }
@@ -517,6 +543,49 @@
       $('resto-hint-msg').textContent =
         msg || '브라우저에서 위치 권한을 허용해 주세요.';
       $('resto-hint').classList.remove('hidden');
+    }
+
+    function showRestoError(title, msg) {
+      hideAllRestoViews();
+      $('resto-error-title').textContent = title;
+      $('resto-error-msg').textContent = msg;
+      $('resto-error').classList.remove('hidden');
+    }
+
+    function handleRestoError(err) {
+      const code = err && err.code;
+      console.error('[resto] failed:', code, err);
+      if (code === 'TIMEOUT') {
+        showRestoError('서버 응답이 늦어요', 'OSM 서버가 혼잡한 것 같아요. 잠시 후 다시 시도해주세요.');
+      } else if (code === 'HTTP_ERROR') {
+        showRestoError('OSM 서버 오류', `요청이 거부됐어요 (${err.status || '?'}). 잠시 후 다시 시도해주세요.`);
+      } else if (code === 'PARSE_ERROR') {
+        showRestoError('응답 해석 실패', '서버 응답이 이상해요. 잠시 후 다시 시도해주세요.');
+      } else {
+        showRestoError('네트워크 오류', '인터넷 연결을 확인하고 다시 시도해주세요.');
+      }
+    }
+
+    // 재시도용 — 마지막으로 뽑힌 메뉴 저장
+    let lastPicked = null;
+
+    async function runRestoSearch(food) {
+      if (!userPosition) {
+        showRestoHint(
+          geoState === 'denied'
+            ? '위치 권한이 차단돼 있어요. 브라우저 설정에서 허용해 주세요.'
+            : '위치를 켜면 근처 맛집 3곳을 추천해 드려요.'
+        );
+        return;
+      }
+      showRestoLoading(food);
+      try {
+        const list = await findNearbyRestaurants(userPosition.lat, userPosition.lng, food);
+        if (list.length === 0) showRestoEmpty(food);
+        else showRestoList(list, food);
+      } catch (err) {
+        handleRestoError(err);
+      }
     }
 
     function showRestoList(restos, food) {
@@ -571,16 +640,19 @@
 
       // 1) 오늘의 메뉴를 먼저 뽑아둔다
       const picked = pickRandomFood();
+      lastPicked = picked;
 
       // 2) 위치가 아직 없으면 (거부되지 않은 경우만) 요청
-      let restoPromise = null;
       if (!userPosition && geoState !== 'denied') {
         await requestGeo();
       }
-      // 3) 위치가 있으면 맛집 쿼리를 병렬로 시작
+
+      // 3) 위치가 있으면 맛집 쿼리 병렬 시작 (결과는 애니메이션 후에 사용)
+      let restoPromise = null;
       if (userPosition) {
-        restoPromise = findNearbyRestaurants(userPosition.lat, userPosition.lng, picked)
-          .catch((err) => ({ __error: err?.message || 'ERROR' }));
+        restoPromise = findNearbyRestaurants(userPosition.lat, userPosition.lng, picked);
+        // 조용한 미사용 rejection 경고 억제
+        restoPromise.catch(() => {});
       }
 
       // 4) 룰렛 애니메이션
@@ -602,17 +674,14 @@
       // 6) 맛집 섹션
       if (restoPromise) {
         showRestoLoading(picked);
-        const result = await restoPromise;
-        if (result && result.__error) {
-          if (result.__error === 'NO_RESULT') showRestoEmpty(picked);
-          else showRestoHint('맛집 데이터를 못 가져왔어요. 네트워크를 확인해 주세요.');
-        } else if (!result || result.length === 0) {
-          showRestoEmpty(picked);
-        } else {
-          showRestoList(result, picked);
+        try {
+          const list = await restoPromise;
+          if (list.length === 0) showRestoEmpty(picked);
+          else showRestoList(list, picked);
+        } catch (err) {
+          handleRestoError(err);
         }
       } else {
-        // 위치 없음
         $('resto-section').classList.remove('hidden');
         showRestoHint(
           geoState === 'denied'
@@ -654,22 +723,12 @@
     });
     $('resto-enable-geo').addEventListener('click', async () => {
       await requestGeo();
-      if (userPosition) {
-        // 위치 켜졌으면 현재 결과로 다시 조회
-        const name = $('result-name').textContent;
-        const food = foods.find((f) => f.name === name);
-        if (food) {
-          showRestoLoading(food);
-          try {
-            const list = await findNearbyRestaurants(userPosition.lat, userPosition.lng, food);
-            if (list.length) showRestoList(list, food);
-            else showRestoEmpty(food);
-          } catch (e) {
-            if (e.message === 'NO_RESULT') showRestoEmpty(food);
-            else showRestoHint('맛집 데이터를 못 가져왔어요.');
-          }
-        }
-      }
+      const food = lastPicked || foods.find((f) => f.name === $('result-name').textContent);
+      if (userPosition && food) await runRestoSearch(food);
+    });
+
+    $('resto-retry').addEventListener('click', async () => {
+      if (lastPicked) await runRestoSearch(lastPicked);
     });
 
     renderTicketMeta();
